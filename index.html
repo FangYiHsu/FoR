@@ -54,6 +54,7 @@ nav button i{font-style:normal;font-size:24px}nav .on{color:var(--blue)}
 <div id="sheet"><div id="form"></div></div>
 <div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const L=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
@@ -145,17 +146,44 @@ function parseL(s){const d=s.slice(10,17),p=s.slice(77).split(':'),enc=p[4];
  return{no:s.slice(0,10),date:`${+d.slice(0,3)+1911}/${d.slice(3,5)}/${d.slice(5,7)}`,total:+p[3]||0,enc,items:triples(p.slice(5),enc)}}
 function parseR(s,enc){return triples(s.slice(2).split(':'),enc)}
 //QR-END
-async function scan(){
- $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button>掃描發票<button class="btn" id="scDone" style="font-weight:600;visibility:hidden" onclick="scDone()">完成</button></div>
+async function scan(m){stopCam();m=m||L('mode')||'bar';S('mode',m);const me=sc={mode:m,left:null,right:null};
+ $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button><div class="seg" style="width:190px"><button class="${m==='bar'?'on':''}" onclick="scan('bar')">商品條碼</button><button class="${m==='qr'?'on':''}" onclick="scan('qr')">發票 QR</button></div><button class="btn" id="scDone" style="font-weight:600;visibility:hidden" onclick="scDone()">完成</button></div>
  <video id="cam" playsinline muted style="width:100%;border-radius:12px;background:#000;aspect-ratio:1;object-fit:cover"></video>
- <p id="scMsg" class="k" style="text-align:center;font-size:14px">對準發票左側的 QR Code</p>`;
- $('#sheet').classList.add('show');sc={left:null,right:null};
- try{sc.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){$('#scMsg').textContent='無法開啟相機,請到 iPhone 設定 → Safari → 相機 允許使用';return}
- const v=$('#cam');v.srcObject=sc.stream;await v.play();
- const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
- const tick=()=>{if(!sc||!sc.stream)return;if(v.videoWidth){const k=Math.min(1,720/v.videoWidth);cv.width=v.videoWidth*k;cv.height=v.videoHeight*k;cx.drawImage(v,0,0,cv.width,cv.height);
-  const q=jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'dontInvert'});if(q&&q.binaryData)onQR(q.binaryData)}
-  sc.raf=setTimeout(tick,150)};tick()}
+ <p id="scMsg" class="k" style="text-align:center;font-size:14px">${m==='bar'?'對準商品條碼(橫放、保持穩定)':'對準發票左側的 QR Code'}</p>
+ ${m==='bar'?'<button class="btn" style="display:block;margin:0 auto" onclick="manual()">手動輸入條碼</button>':''}`;
+ $('#sheet').classList.add('show');
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){$('#scMsg').textContent='無法開啟相機,請到 iPhone 設定 → Safari → 相機 允許使用';return}
+ if(sc!==me){stream.getTracks().forEach(t=>t.stop());return}me.stream=stream;
+ const v=$('#cam');v.srcObject=stream;await v.play();
+ const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});let rd;
+ if(m==='bar'){const hs=new Map(),F=ZXing.BarcodeFormat;hs.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128]);hs.set(ZXing.DecodeHintType.TRY_HARDER,true);rd=new ZXing.MultiFormatReader();rd.setHints(hs)}
+ const tick=()=>{if(sc!==me||!me.stream)return;if(v.videoWidth){const k=Math.min(1,720/v.videoWidth),w=cv.width=Math.round(v.videoWidth*k),h=cv.height=Math.round(v.videoHeight*k);cx.drawImage(v,0,0,w,h);const im=cx.getImageData(0,0,w,h);
+  if(m==='qr'){const q=jsQR(im.data,w,h,{inversionAttempts:'dontInvert'});if(q&&q.binaryData)onQR(q.binaryData)}
+  else{const d=im.data,lum=new Uint8ClampedArray(w*h);for(let i=0,j=0;i<w*h;i++,j+=4)lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
+   try{const r=rd.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.RGBLuminanceSource(lum,w,h))));if(navigator.vibrate)navigator.vibrate(60);return onBar(r.getText())}catch(e){}}}
+  me.raf=setTimeout(tick,150)};tick()}
+function manual(){const c=prompt('輸入條碼數字');if(c&&c.trim())onBar(c.trim())}
+async function onBar(code){stopCam();$('#form').innerHTML='<div class="empty">查詢商品中…</div>';let pr=null,src='';
+ try{pr=(await api({action:'pfind',code})).product;if(pr)src='ours'}catch(e){}
+ if(!pr){try{const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_zh-tw,product_name_zh`),j=await r.json();
+  if(j.status===1&&j.product){const n=j.product['product_name_zh-tw']||j.product.product_name_zh||j.product.product_name;if(n){pr={name:n};src='off'}}}catch(e){}}
+ pdlg(code,pr,src)}
+function pcat(sel){$('#pc').innerHTML=CATS[$('#pt').value].map(c=>`<option ${c===sel?'selected':''}>${c}</option>`).join('')}
+function pdlg(code,pr,src){pr=pr||{};const tab=pr.tab||st.tab==='日常用品'&&'日常用品'||'冰箱',row=(l,h)=>`<div class="row"><span class="k" style="width:64px">${l}</span>${h}</div>`;
+ const msg=src==='ours'?'已從你們的商品庫帶出資料':src==='off'?'來自 Open Food Facts,請確認品名':'商品庫沒有這個條碼,輸入一次,下次掃到就會自動帶出';
+ $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button>${code}<button class="btn" style="font-weight:600" onclick="pSave('${code}')">加入</button></div>
+ <h2 style="margin-top:0">${msg}</h2><div class="group">${row('品名',`<input id="pn" value="${esc(pr.name||'')}" placeholder="品名">`)}
+ ${row('數量','<input id="pq" type="number" inputmode="decimal" value="1">')}${row('單位',`<input id="pu" value="${esc(pr.unit||'')}" placeholder="例如 瓶、包">`)}
+ ${row('放在',`<select id="pt" onchange="pcat()"><option ${tab==='冰箱'?'selected':''}>冰箱</option><option ${tab==='日常用品'?'selected':''}>日常用品</option></select>`)}
+ ${row('分類','<select id="pc"></select>')}${row('到期日','<input id="pe" type="date">')}</div>`;
+ pcat(pr.cat);$('#sheet').classList.add('show');setTimeout(()=>{if(!pr.name)$('#pn').focus()},100)}
+async function pSave(code){const g=i=>$('#'+i).value.trim(),name=g('pn'),tab=g('pt'),q=Number(g('pq'))||1;if(!name)return toast('請輸入品名');
+ const prod={name,unit:g('pu'),cat:g('pc'),tab};closeF();toast('加入中…');
+ try{if(!st.items[tab])st.items[tab]=(await api({action:'list',tab})).items;
+  const ex=st.items[tab].find(x=>x['品名']===name),e=g('pe').replace(/-/g,'/');
+  const item=ex?{...ex,'數量':String((Number(ex['數量'])||0)+q),'到期日':e||ex['到期日']}:{id:'','品名':name,'數量':String(q),'單位':prod.unit,'分類':prod.cat,'到期日':e,'備註':''};
+  await api({action:'save',tab,item:JSON.stringify(item)});await api({action:'psave',code,item:JSON.stringify(prod)});
+  st.items[tab]=null;toast(`已加入:${name}`);scan('bar')}catch(err){toast('失敗:'+err.message)}}
 function onQR(b){const s=String.fromCharCode(...b);
  if(!sc.left&&/^[A-Z]{2}\d{15}/.test(s))sc.left=parseL(s);else if(sc.left&&!sc.right&&s.startsWith('**'))sc.right=parseR(s,sc.left.enc);else return;
  if(navigator.vibrate)navigator.vibrate(60);const l=sc.left;if(!l)return;
@@ -163,7 +191,7 @@ function onQR(b){const s=String.fromCharCode(...b);
  $('#scMsg').textContent=`已讀到 ${l.items.length} 項。如果發票有右側 QR Code,請再掃描;沒有就按「完成」`;$('#scDone').style.visibility='visible'}
 function scDone(){const l=sc&&sc.left;if(!l)return toast('還沒掃到發票');stopCam();
  const items=[...l.items,...(sc.right||[])];if(!items.length){closeF();return toast('這張發票沒有品項資料')}review({no:l.no,date:l.date,items})}
-function review(r){st.rv=r;const dup=L('inv').includes(r.no);
+function review(r){st.rv=r;const dup=r.no!=='截圖'&&L('inv').includes(r.no);
  $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button>${r.no}<button class="btn" style="font-weight:600" onclick="rvSave()">加入</button></div>
  <h2 style="margin-top:0">${r.date} · ${r.items.length} 項${dup?' · ⚠️ 這張已匯入過':''}。取消勾選的不會加入</h2><div class="group">${r.items.map((x,i)=>`<div class="row"><input type="checkbox" id="rc${i}" checked style="width:22px;flex:none"><input id="rn${i}" value="${esc(x.name)}"><input id="rq${i}" value="${esc(Number(x.qty)||1)}" inputmode="decimal" style="width:44px;flex:none;text-align:right"><select id="rt${i}" style="width:84px;flex:none;color:var(--blue)"><option>冰箱</option><option ${st.tab==='日常用品'?'selected':''}>日常用品</option></select></div>`).join('')}</div>`;
  $('#sheet').classList.add('show')}
@@ -172,7 +200,7 @@ async function rvSave(){const r=st.rv,jobs=[];
   jobs.push({tab:$('#rt'+i).value,item:{'品名':n,'數量':String(Number($('#rq'+i).value)||1),'單位':'','分類':'其他','到期日':'','備註':'發票 '+r.no+(x.price?' $'+Number(x.price):'')}})});
  if(!jobs.length)return toast('沒有選取項目');closeF();
  try{for(let i=0;i<jobs.length;i++){toast(`加入中 ${i+1}/${jobs.length}`);await api({action:'save',tab:jobs[i].tab,item:JSON.stringify(jobs[i].item)})}
-  S('inv',(L('inv')+','+r.no).slice(-2000));st.items={};await inv();toast(`已加入 ${jobs.length} 項`)}catch(e){toast('失敗:'+e.message)}}
+  if(r.no!=='截圖')S('inv',(L('inv')+','+r.no).slice(-2000));st.items={};await inv();toast(`已加入 ${jobs.length} 項`)}catch(e){toast('失敗:'+e.message)}}
 nav();render();
 </script>
 </body>
