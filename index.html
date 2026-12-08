@@ -53,6 +53,7 @@ nav button i{font-style:normal;font-size:24px}nav .on{color:var(--blue)}
 <nav id="nav"></nav>
 <div id="sheet"><div id="form"></div></div>
 <div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const L=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
@@ -60,7 +61,7 @@ const S=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let st={tab:'冰箱',items:{},q:'',cat:'全部',co:null};
 const TABS=[['冰箱','🧊'],['日常用品','🧴'],['結帳','🧾']];
-const CATS={'冰箱':['冷藏','冷凍','飲料','調味','其他'],'日常用品':['清潔','衛浴','廚房','藥品','其他']};
+const CATS={'冰箱':['冷藏','冷凍','調味','其他'],'日常用品':['衛浴','廚房','藥品','其他']};
 const cfg=()=>({url:L('url'),token:L('token'),user:L('user')});
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',1800)}
 async function api(p){const c=cfg();const u=new URL(c.url);Object.entries({token:c.token,user:c.user,...p}).forEach(([k,v])=>u.searchParams.set(k,v));
@@ -87,7 +88,7 @@ function exp(d){if(!d)return null;const n=Math.ceil((new Date(d.replace(/-/g,'/'
 function draw(){const t=st.tab,all=st.items[t]||[],cs=['全部',...CATS[t]];
  const q=st.q.toLowerCase();let rows=all.filter(i=>(st.cat==='全部'||i['分類']===st.cat)&&(!q||(i['品名']+i['備註']).toLowerCase().includes(q)));
  if(t==='冰箱')rows.sort((a,b)=>(a['到期日']||'9').localeCompare(b['到期日']||'9'));
- $('#app').innerHTML=`<h1>${t}<span><button class="btn" onclick="setup()" style="margin-right:12px;font-size:15px">設定</button><button class="plus" onclick="edit()">+</button></span></h1>
+ $('#app').innerHTML=`<h1>${t}<span><button class="btn" onclick="scan()" style="margin-right:12px;font-size:20px">📷</button><button class="btn" onclick="setup()" style="margin-right:12px;font-size:15px">設定</button><button class="plus" onclick="edit()">+</button></span></h1>
  <div class="search"><input id="q" type="search" placeholder="搜尋" value="${esc(st.q)}" oninput="st.q=this.value;draw();$('#q').focus()"></div>
  <div class="seg" style="margin:8px 0 14px;overflow-x:auto">${cs.map(c=>`<button class="${st.cat===c?'on':''}" onclick="st.cat='${c}';draw()">${c}</button>`).join('')}</div>
  ${rows.length?`<div class="group">${rows.map(i=>{const e=exp(i['到期日']);return `<div class="row"><div class="m" onclick="edit('${i.id}')"><div class="t">${esc(i['品名'])} ${e?`<span class="tag" style="background:${e[1]}">${e[0]}</span>`:''}</div><div class="s">${esc(i['分類'])}${i['到期日']?' · '+esc(i['到期日']):''}${i['備註']?' · '+esc(i['備註']):''}</div></div>
@@ -101,7 +102,7 @@ function edit(id){const it=id?st.items[st.tab].find(x=>x.id===id):{};const t=st.
  ${t==='冰箱'?f('到期日','到期日','date'):''}${f('備註','備註')}</div>
  ${id?`<button class="del" onclick="delF('${id}')">刪除</button>`:''}`;
  if(!id){$('#f_數量').value=1}$('#sheet').classList.add('show')}
-function closeF(){$('#sheet').classList.remove('show')}
+function closeF(){stopCam();$('#sheet').classList.remove('show')}
 async function saveF(id){const t=st.tab,it={id};['品名','數量','單位','分類','到期日','備註'].forEach(k=>{const e=$('#f_'+k);if(e)it[k]=e.value.replace(/-/g,'/')});
  if(!it['品名'].trim())return toast('請輸入品名');closeF();toast('儲存中…');
  try{await api({action:'save',tab:t,item:JSON.stringify(it)});st.items[t]=null;await inv();toast('已儲存')}catch(e){toast(e.message)}}
@@ -123,17 +124,55 @@ async function runCo(first){const g=i=>$('#'+i).value,p=first?{}:{s1:g('s1'),e1:
 function showCo(){const c=st.co,r=(n,col)=>c[n-2][col],A=0,B=1,C=2,D=3,E=4,F=5,G=6,H=7,I=8,J=9;
  const neg=v=>String(v).trim().startsWith('-')?'neg':'';const nm=[r(5,B),r(5,C)];
  const rowKV=(k,a,b)=>`<tr><td>${k}</td><td class="${neg(a)}">${esc(a)}</td><td class="${neg(b)}">${esc(b)}</td></tr>`;
- let h=`<h2>💰 個人結算</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th></tr>${[6,7,8,9].map(n=>rowKV(r(n,A),r(n,B),r(n,C))).join('')}</table></div>
- <h2>今年</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(r(5,F))}</th><th>${esc(r(5,G))}</th></tr>${[7,8,9].map(n=>rowKV(r(n,E),r(n,F),r(n,G))).join('')}${rowKV('本月已付額',r(6,F),r(6,G))}</table></div>
- <h2>Orca 帳戶</h2><div class="group"><div class="row"><span class="k">本月已付額</span><span class="v">${esc(r(6,H))}</span></div><div class="row"><span class="k">帳戶餘額</span><span class="v">${esc(r(9,H))}</span></div></div>
- <h2>花費明細</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th><th>共同</th><th>總額</th></tr>`;
+ let h=`<h2>💰 本月個人結算</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th></tr>${[6,7,8,9].map(n=>rowKV(r(n,A),r(n,B),r(n,C))).join('')}</table></div>
+ <h2>今年小狗花費</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(r(5,F))}</th><th>${esc(r(5,G))}</th></tr>${[7,8,9].map(n=>rowKV(r(n,E),r(n,F),r(n,G))).join('')}${rowKV('本月已付額',r(6,F),r(6,G))}</table></div>
+ <h2>小狗帳戶</h2><div class="group"><div class="row"><span class="k">本月支出</span><span class="v">${esc(r(6,H))}</span></div><div class="row"><span class="k">帳戶餘額</span><span class="v">${esc(r(9,H))}</span></div></div>
+ <h2>家庭本月花費明細</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th><th>共同</th><th>總額</th></tr>`;
  for(let n=29;n<=43;n++){if(r(n,A))h+=`<tr style="${n===43?'font-weight:700':''}"><td>${esc(r(n,A))}</td><td>${esc(r(n,B))}</td><td>${esc(r(n,C))}</td><td>${esc(r(n,D))}</td><td>${esc(r(n,E))}</td></tr>`}
- h+=`</table></div><h2>花費類型</h2><div class="group">`;
+ h+=`</table></div><h2>小狗今年花費明細</h2><div class="group">`;
  for(let n=29;n<=40;n++)if(r(n,G))h+=`<div class="row"><span class="k">${esc(r(n,G))}</span><span class="v">${esc(r(n,H))}</span></div>`;
  h+=`</div><h2>固定支出</h2><div class="group">`;
  for(let n=46;n<=52;n++)if(r(n,B))h+=`<div class="row"><div class="m"><div class="t">${esc(r(n,B))}</div><div class="s">${esc(r(n,E))} 付 · ${esc(r(n,D))} · 攤提 ${esc(r(n,F))}</div></div><span class="v">${esc(r(n,C))}</span></div>`;
  h+=`</div><p class="s k" style="text-align:center;font-size:12px;margin:14px 0">此頁僅供檢視,只會更新日期區間</p>`;
  $('#co').innerHTML=h}
+//QR-START
+let sc=null;
+function stopCam(){if(sc&&sc.stream){sc.stream.getTracks().forEach(t=>t.stop());sc.stream=null;clearTimeout(sc.raf)}}
+function dcd(s,enc){try{if(enc==='2'){const b=atob(s);return new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))}
+ return new TextDecoder(enc==='0'?'big5':'utf-8').decode(Uint8Array.from(s,c=>c.charCodeAt(0)))}catch(e){return s}}
+function triples(a,enc){const o=[];if(a[0]==='')a=a.slice(1);for(let i=0;i+2<a.length;i+=3)if(a[i])o.push({name:dcd(a[i],enc).trim(),qty:a[i+1],price:a[i+2]});return o}
+function parseL(s){const d=s.slice(10,17),p=s.slice(77).split(':'),enc=p[4];
+ return{no:s.slice(0,10),date:`${+d.slice(0,3)+1911}/${d.slice(3,5)}/${d.slice(5,7)}`,total:+p[3]||0,enc,items:triples(p.slice(5),enc)}}
+function parseR(s,enc){return triples(s.slice(2).split(':'),enc)}
+//QR-END
+async function scan(){
+ $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button>掃描發票<button class="btn" id="scDone" style="font-weight:600;visibility:hidden" onclick="scDone()">完成</button></div>
+ <video id="cam" playsinline muted style="width:100%;border-radius:12px;background:#000;aspect-ratio:1;object-fit:cover"></video>
+ <p id="scMsg" class="k" style="text-align:center;font-size:14px">對準發票左側的 QR Code</p>`;
+ $('#sheet').classList.add('show');sc={left:null,right:null};
+ try{sc.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){$('#scMsg').textContent='無法開啟相機,請到 iPhone 設定 → Safari → 相機 允許使用';return}
+ const v=$('#cam');v.srcObject=sc.stream;await v.play();
+ const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+ const tick=()=>{if(!sc||!sc.stream)return;if(v.videoWidth){const k=Math.min(1,720/v.videoWidth);cv.width=v.videoWidth*k;cv.height=v.videoHeight*k;cx.drawImage(v,0,0,cv.width,cv.height);
+  const q=jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'dontInvert'});if(q&&q.binaryData)onQR(q.binaryData)}
+  sc.raf=setTimeout(tick,150)};tick()}
+function onQR(b){const s=String.fromCharCode(...b);
+ if(!sc.left&&/^[A-Z]{2}\d{15}/.test(s))sc.left=parseL(s);else if(sc.left&&!sc.right&&s.startsWith('**'))sc.right=parseR(s,sc.left.enc);else return;
+ if(navigator.vibrate)navigator.vibrate(60);const l=sc.left;if(!l)return;
+ if(sc.right||l.items.length>=l.total)return scDone();
+ $('#scMsg').textContent=`已讀到 ${l.items.length} 項。如果發票有右側 QR Code,請再掃描;沒有就按「完成」`;$('#scDone').style.visibility='visible'}
+function scDone(){const l=sc&&sc.left;if(!l)return toast('還沒掃到發票');stopCam();
+ const items=[...l.items,...(sc.right||[])];if(!items.length){closeF();return toast('這張發票沒有品項資料')}review({no:l.no,date:l.date,items})}
+function review(r){st.rv=r;const dup=L('inv').includes(r.no);
+ $('#form').innerHTML=`<div class="bar"><button class="btn" onclick="closeF()">取消</button>${r.no}<button class="btn" style="font-weight:600" onclick="rvSave()">加入</button></div>
+ <h2 style="margin-top:0">${r.date} · ${r.items.length} 項${dup?' · ⚠️ 這張已匯入過':''}。取消勾選的不會加入</h2><div class="group">${r.items.map((x,i)=>`<div class="row"><input type="checkbox" id="rc${i}" checked style="width:22px;flex:none"><input id="rn${i}" value="${esc(x.name)}"><input id="rq${i}" value="${esc(Number(x.qty)||1)}" inputmode="decimal" style="width:44px;flex:none;text-align:right"><select id="rt${i}" style="width:84px;flex:none;color:var(--blue)"><option>冰箱</option><option ${st.tab==='日常用品'?'selected':''}>日常用品</option></select></div>`).join('')}</div>`;
+ $('#sheet').classList.add('show')}
+async function rvSave(){const r=st.rv,jobs=[];
+ r.items.forEach((x,i)=>{const n=$('#rn'+i).value.trim();if(!$('#rc'+i).checked||!n)return;
+  jobs.push({tab:$('#rt'+i).value,item:{'品名':n,'數量':String(Number($('#rq'+i).value)||1),'單位':'','分類':'其他','到期日':'','備註':'發票 '+r.no+(x.price?' $'+Number(x.price):'')}})});
+ if(!jobs.length)return toast('沒有選取項目');closeF();
+ try{for(let i=0;i<jobs.length;i++){toast(`加入中 ${i+1}/${jobs.length}`);await api({action:'save',tab:jobs[i].tab,item:JSON.stringify(jobs[i].item)})}
+  S('inv',(L('inv')+','+r.no).slice(-2000));st.items={};await inv();toast(`已加入 ${jobs.length} 項`)}catch(e){toast('失敗:'+e.message)}}
 nav();render();
 </script>
 </body>
