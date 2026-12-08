@@ -61,7 +61,7 @@ const L=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
 const S=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let st={tab:'冰箱',items:{},q:'',cat:'全部',co:null};
-const TABS=[['冰箱','🧊'],['日常用品','🧴'],['結帳','🧾']];
+const TABS=[['冰箱','🧊'],['日常用品','🧴'],['家庭結帳','🏠'],['小狗結帳','🐶']];
 const CATS={'冰箱':['冷藏','冷凍','調味','其他'],'日常用品':['衛浴','廚房','藥品','其他']};
 const cfg=()=>({url:L('url'),token:L('token'),user:L('user')});
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',1800)}
@@ -69,7 +69,7 @@ async function api(p){const c=cfg();const u=new URL(c.url);Object.entries({token
  const r=await fetch(u);const j=await r.json();if(j.error)throw new Error(j.error);return j}
 function nav(){ $('#nav').innerHTML=TABS.map(([n,i])=>`<button class="${st.tab===n?'on':''}" onclick="go('${n}')"><i>${i}</i>${n}</button>`).join('')}
 function go(t){st.tab=t;st.q='';st.cat='全部';nav();render()}
-function render(){ if(!cfg().url||!cfg().user)return setup(); st.tab==='結帳'?checkout():inv()}
+function render(){ if(!cfg().url||!cfg().user)return setup(); st.tab==='家庭結帳'||st.tab==='小狗結帳'?checkout():inv()}
 function setup(){ $('#nav').style.display='none';
  $('#app').innerHTML=`<h1>設定</h1><div class="group">
  <div class="row"><span class="k">我是</span><div class="v seg" style="width:150px"><button id="uF" class="${L('user')!=='Ran'?'on':''}" onclick="pick('Fanny')">Fanny</button><button id="uR" class="${L('user')==='Ran'?'on':''}" onclick="pick('Ran')">Ran</button></div></div>
@@ -113,29 +113,45 @@ $('#sheet').onclick=e=>{if(e.target.id==='sheet')closeF()};
 // ---- 結帳檢視(僅供檢視)----
 const iso=d=>d.toISOString().slice(0,10);
 function dflt(){const n=new Date(),y=n.getFullYear();return{s1:L('s1')||iso(new Date(y,n.getMonth(),5)),e1:L('e1')||iso(new Date(y,n.getMonth()+1,4)),s2:L('s2')||y+'-01-05',e2:L('e2')||(y+1)+'-01-04'}}
-async function checkout(load=true,p={}){const d={...dflt(),...p};
- $('#app').innerHTML=`<h1>結帳檢視</h1>
- <h2>檢視日期</h2><div class="group"><div class="row"><span class="k">開始</span><input class="v" id="s1" type="date" value="${d.s1}" style="text-align:right"></div><div class="row"><span class="k">結束</span><input class="v" id="e1" type="date" value="${d.e1}" style="text-align:right"></div></div>
- <h2>今年區間</h2><div class="group"><div class="row"><span class="k">開始</span><input class="v" id="s2" type="date" value="${d.s2}" style="text-align:right"></div><div class="row"><span class="k">結束</span><input class="v" id="e2" type="date" value="${d.e2}" style="text-align:right"></div></div>
+function checkout(){const m=st.tab==='家庭結帳',d=dflt(),[a,b]=m?['s1','e1']:['s2','e2'];
+ $('#app').innerHTML=`<h1>${st.tab}</h1><h2>${m?'檢視日期':'檢視年度區間'}</h2><div class="group"><div class="row" style="gap:6px"><input id="${a}" type="date" value="${d[a]}" style="flex:1;text-align:center"><span class="k">–</span><input id="${b}" type="date" value="${d[b]}" style="flex:1;text-align:center"></div></div>
  <button class="btn" style="width:100%;font-weight:600;padding:14px" onclick="runCo()">更新檢視</button><div id="co">${st.co?'':'<div class="empty">載入中…</div>'}</div>`;
- if(st.co)showCo(); if(load)runCo(true)}
-async function runCo(first){const g=i=>$('#'+i).value,p=first?{}:{s1:g('s1'),e1:g('e1'),s2:g('s2'),e2:g('e2')};
+ if(st.co)showCo();runCo(true)}
+const fromSheet=v=>{const a=String(v).split('/');return a.length===3?`${a[0]}-${a[1].padStart(2,'0')}-${a[2].padStart(2,'0')}`:''};
+async function runCo(first){const D=dflt(),g=i=>{const e=$('#'+i);return e?e.value:D[i]},p=first?{}:{s1:g('s1'),e1:g('e1'),s2:g('s2'),e2:g('e2')};
  Object.entries(p).forEach(([k,v])=>S(k,v));if(!first)toast('更新中…');
- try{st.co=(await api({action:'checkout',...p})).cells;showCo()}catch(e){$('#co').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
-function showCo(){const c=st.co,r=(n,col)=>c[n-2][col],A=0,B=1,C=2,D=3,E=4,F=5,G=6,H=7,I=8,J=9;
- const neg=v=>String(v).trim().startsWith('-')?'neg':'';const nm=[r(5,B),r(5,C)];
+ try{st.co=(await api({action:'checkout',...p})).cells;
+  if(first){const r3=st.co[1];[['s1',1],['e1',2],['s2',5],['e2',6]].forEach(([id,i])=>{const v=fromSheet(r3[i]);if(v){S(id,v);const e=$('#'+id);if(e)e.value=v}})}
+  showCo()}catch(e){$('#co').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
+function showCo(){const c=st.co,r=(n,col)=>c[n-2][col],A=0,B=1,C=2,D=3,E=4,F=5,G=6,H=7,fam=st.tab==='家庭結帳';
+ const neg=v=>String(v).trim().startsWith('-')?'neg':'',nm=[r(5,B),r(5,C)];
  const rowKV=(k,a,b)=>`<tr><td>${k}</td><td class="${neg(a)}">${esc(a)}</td><td class="${neg(b)}">${esc(b)}</td></tr>`;
- let h=`<h2>💰 本月個人結算</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th></tr>${[6,7,8,9].map(n=>rowKV(r(n,A),r(n,B),r(n,C))).join('')}</table></div>
- <h2>今年小狗花費</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(r(5,F))}</th><th>${esc(r(5,G))}</th></tr>${[7,8,9].map(n=>rowKV(r(n,E),r(n,F),r(n,G))).join('')}${rowKV('本月已付額',r(6,F),r(6,G))}</table></div>
- <h2>小狗帳戶</h2><div class="group"><div class="row"><span class="k">本月支出</span><span class="v">${esc(r(6,H))}</span></div><div class="row"><span class="k">帳戶餘額</span><span class="v">${esc(r(9,H))}</span></div></div>
- <h2>家庭本月花費明細</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th><th>共同</th><th>總額</th></tr>`;
- for(let n=29;n<=43;n++){if(r(n,A))h+=`<tr style="${n===43?'font-weight:700':''}"><td>${esc(r(n,A))}</td><td>${esc(r(n,B))}</td><td>${esc(r(n,C))}</td><td>${esc(r(n,D))}</td><td>${esc(r(n,E))}</td></tr>`}
- h+=`</table></div><h2>小狗今年花費明細</h2><div class="group">`;
- for(let n=29;n<=40;n++)if(r(n,G))h+=`<div class="row"><span class="k">${esc(r(n,G))}</span><span class="v">${esc(r(n,H))}</span></div>`;
- h+=`</div><h2>固定支出</h2><div class="group">`;
- for(let n=46;n<=52;n++)if(r(n,B))h+=`<div class="row"><div class="m"><div class="t">${esc(r(n,B))}</div><div class="s">${esc(r(n,E))} 付 · ${esc(r(n,D))} · 攤提 ${esc(r(n,F))}</div></div><span class="v">${esc(r(n,C))}</span></div>`;
- h+=`</div><p class="s k" style="text-align:center;font-size:12px;margin:14px 0">此頁僅供檢視,只會更新日期區間</p>`;
- $('#co').innerHTML=h}
+ const num=v=>parseFloat(String(v).replace(/,/g,''))||0,fm=x=>x.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}),fi=x=>Math.round(x).toLocaleString('en-US');
+ const COL=['#007aff','#ff9500','#34c759','#ff3b30','#af52de','#5ac8fa','#ff2d55','#8e8e93'],none='<div class="empty">沒有資料</div>';
+ let h='';
+ if(fam){
+  const diff=[B,C].map(k=>fm(Math.round((num(r(8,k))-num(r(7,k)))*10)/10+0));
+  h+=`<h2>💰 本月個人結算</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th></tr>${[6,7,8].map(n=>rowKV(r(n,A),r(n,B),r(n,C))).join('')}<tr><td>差額</td><td class="${neg(diff[0])}">${diff[0]}</td><td class="${neg(diff[1])}">${diff[1]}</td></tr></table></div><p class="s k" style="font-size:12px;margin:6px 16px 0">差額 = 應付 − 實付。正數表示還需補付,負數表示多付。</p>`
+  const bars=[];for(let n=29;n<=43;n++)if(r(n,A)&&r(n,A).trim()!=='固定支出'){const f=num(r(n,B)),a=num(r(n,C));if(f+a>0)bars.push([r(n,A),f,a])}
+  bars.sort((x,y)=>y[1]+y[2]-x[1]-x[2]);
+  const nice=v=>{const q=v/4,p=Math.pow(10,Math.floor(Math.log10(q)));return 4*p*[1,1.5,2,2.5,3,4,5,6,8,10].find(m=>m*p>=q-1e-9)},ax=v=>v>=1000?(+(v/1000).toFixed(1))+'k':String(v);
+  const slot=60,bw=20,H=190,top=22,W=Math.max(bars.length*slot,260),vals=bars.flatMap(x=>[x[1],x[2]]).filter(v=>v>0).sort((x,y)=>y-x),mx=nice(Math.max(1,vals[0]||1)),cut=vals.some(v=>v>mx),kk=v=>v>=1000?(v/1000).toFixed(1)+'k':String(Math.round(v));
+  const bar=(x,v,col)=>{if(v<=0)return'';const hh=Math.min(H,Math.max(1,v/mx*H));return`<rect x="${x}" y="${top+H-hh}" width="${bw}" height="${hh}" rx="3" fill="${col}"/>${v>mx?`<line x1="${x-1}" x2="${x+bw+1}" y1="${top+14}" y2="${top+8}" style="stroke:var(--card)" stroke-width="3"/>`:''}<text x="${x+bw/2}" y="${top+H-hh-4}" text-anchor="middle" font-size="10" style="fill:var(--tx2)">${kk(v)}</text>`};
+  const tk=[0,1,2,3,4].map(i=>mx*i/4);
+  const svg=bars.map(([l,f,a],i)=>`${bar(i*slot+8,f,COL[0])}${bar(i*slot+8+bw+2,a,COL[1])}<text x="${i*slot+slot/2}" y="${top+H+18}" text-anchor="middle" font-size="11" style="fill:var(--tx)">${esc(l)}</text>`).join('');
+  h+=`</table></div><h2>家庭本月花費圖表</h2><div class="group" style="padding:10px 16px"><div style="display:flex;gap:14px;font-size:12px;color:var(--tx2)"><span><b style="color:${COL[0]}">■</b> ${esc(nm[0])}</span><span><b style="color:${COL[1]}">■</b> ${esc(nm[1])}</span>${cut?'<span>(最高柱已截斷)</span>':''}${bars.length>5?'<span style="margin-left:auto">← 左右滑動 →</span>':''}</div>${bars.length?`<div style="display:flex"><svg width="38" height="${top+H+30}" style="flex:none">${tk.map(v=>`<text x="34" y="${top+H-v/mx*H+3}" text-anchor="end" font-size="10" style="fill:var(--tx2)">${ax(v)}</text>`).join('')}</svg><div style="overflow-x:auto;flex:1"><svg width="${W}" height="${top+H+30}">${tk.map(v=>`<line x1="0" x2="${W}" y1="${top+H-v/mx*H}" y2="${top+H-v/mx*H}" style="stroke:var(--sep)" stroke-width="${v?.5:1}"/>`).join('')}${svg}</svg></div></div>`:none}</div>`;
+  h+=`<h2>家庭本月花費明細</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(nm[0])}</th><th>${esc(nm[1])}</th><th>共同</th><th>總額</th></tr>`;
+  for(let n=29;n<=43;n++)if(r(n,A))h+=`<tr style="${n===43?'font-weight:700':''}"><td>${esc(r(n,A))}</td><td>${esc(r(n,B))}</td><td>${esc(r(n,C))}</td><td>${esc(r(n,D))}</td><td>${esc(r(n,E))}</td></tr>`;
+ }else{
+  h+=`<h2>小狗帳戶 · 月支出依檢視日期 ${esc(c[1][B])} – ${esc(c[1][C])}</h2><div class="group"><div class="row"><span class="k">月支出</span><span class="v">${esc(r(6,H))}</span></div><div class="row"><span class="k">帳戶餘額</span><span class="v">${esc(r(9,H))}</span></div></div>
+  <h2>今年小狗花費</h2><div class="group"><table class="tbl"><tr><th></th><th>${esc(r(5,F))}</th><th>${esc(r(5,G))}</th></tr>${rowKV('月支出(檢視日期)',r(6,F),r(6,G))}${[7,8,9].map(n=>rowKV(r(n,E),r(n,F),r(n,G))).join('')}</table></div>`;
+  const pie=[];for(let n=29;n<=40;n++)if(r(n,G)&&num(r(n,H))>0)pie.push([r(n,G),num(r(n,H))]);const pt=pie.reduce((x,y)=>x+y[1],0);
+  let ang=-Math.PI/2,paths='';pie.forEach(([l,v],i)=>{const a2=ang+v/pt*2*Math.PI,P=(t,R)=>[60+R*Math.cos(t),60+R*Math.sin(t)],[x1,y1]=P(ang,55),[x2,y2]=P(a2,55),[tx,ty]=P((ang+a2)/2,pie.length===1?0:36),col=COL[i%COL.length];
+   paths+=(pie.length===1?`<circle cx="60" cy="60" r="55" fill="${col}"/>`:`<path d="M60 60L${x1} ${y1}A55 55 0 ${a2-ang>Math.PI?1:0} 1 ${x2} ${y2}Z" fill="${col}" style="stroke:var(--card)" stroke-width="1.5"/>`)+(v/pt>=0.05?`<text x="${tx}" y="${ty}" text-anchor="middle" dominant-baseline="central" font-size="8.5" font-weight="700" fill="#fff" stroke="rgba(0,0,0,.35)" stroke-width=".5" paint-order="stroke">${(v/pt*100).toFixed(1)}%</text>`:'');ang=a2});
+  h+=`<h2>小狗花費圓餅圖</h2><div class="group" style="text-align:center;padding:12px 0">${pie.length?`<svg viewBox="0 0 120 120" width="260" height="260">${paths}</svg><div class="k" style="font-size:13px">共 ${fi(pt)}</div>`:none}</div>`;
+  h+=`<h2>今年小狗花費明細</h2><div class="group">${pie.map(([l,v],i)=>`<div class="row"><b style="color:${COL[i%COL.length]}">●</b><span>${esc(l)} <span class="k">(${(v/pt*100).toFixed(1)}%)</span></span><span class="v">${fi(v)}</span></div>`).join('')||none}</div>`
+ }
+ h+=`<p class="s k" style="text-align:center;font-size:12px;margin:14px 0">此頁僅供檢視,只會更新日期區間</p>`;$('#co').innerHTML=h}
 //QR-START
 let sc=null;
 function stopCam(){if(sc&&sc.stream){sc.stream.getTracks().forEach(t=>t.stop());sc.stream=null;clearTimeout(sc.raf)}}
